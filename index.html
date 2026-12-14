@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teachable Machine AI Classifier</title>
+
+  <!-- TensorFlow.js and Teachable Machine Image library -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 32px 16px;
+      font-family: Arial, sans-serif;
+      color: #172033;
+      background: #f3f6fc;
+      text-align: center;
+    }
+    main {
+      width: min(680px, 100%);
+      margin: 0 auto;
+      padding: 28px;
+      background: #fff;
+      border-radius: 18px;
+      box-shadow: 0 8px 30px rgba(25, 45, 85, 0.08);
+    }
+    h1 { margin: 0 0 8px; }
+    p { color: #596579; }
+    button {
+      margin: 12px 6px;
+      padding: 12px 22px;
+      border: 0;
+      border-radius: 9px;
+      color: white;
+      background: #2457d6;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    #webcam-container { margin: 20px auto; }
+    #webcam-container canvas {
+      display: block;
+      width: min(100%, 400px);
+      height: auto;
+      margin: 0 auto;
+      border-radius: 12px;
+    }
+    #label-container {
+      display: grid;
+      gap: 10px;
+      margin-top: 18px;
+      text-align: left;
+    }
+    .prediction {
+      padding: 12px 14px;
+      border-radius: 9px;
+      background: #eef2fb;
+      font-weight: 600;
+    }
+    #status { min-height: 24px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>My Teachable Machine Model</h1>
+    <p>Use your camera to test your downloaded AI image model.</p>
+
+    <button id="start-button" onclick="startModel()">Start Camera</button>
+    <button id="stop-button" onclick="stopModel()" disabled>Stop Camera</button>
+
+    <p id="status" role="status">Ready to load model.</p>
+    <div id="webcam-container"></div>
+    <div id="label-container"></div>
+  </main>
+
+  <script>
+    // Keep index.html, model.json, metadata.json, and the weights file
+    // together in this same folder.
+    const MODEL_URL = "./model.json";
+    const METADATA_URL = "./metadata.json";
+
+    let model = null;
+    let webcam = null;
+    let animationId = null;
+    let isRunning = false;
+
+    const startButton = document.getElementById("start-button");
+    const stopButton = document.getElementById("stop-button");
+    const statusText = document.getElementById("status");
+    const webcamContainer = document.getElementById("webcam-container");
+    const labelContainer = document.getElementById("label-container");
+
+    async function startModel() {
+      if (isRunning) return;
+
+      startButton.disabled = true;
+      statusText.textContent = "Loading model...";
+
+      try {
+        // Load the model files from this same folder.
+        model = await tmImage.load(MODEL_URL, METADATA_URL);
+
+        statusText.textContent = "Model loaded. Requesting camera access...";
+
+        webcam = new tmImage.Webcam(320, 320, true);
+        await webcam.setup();
+        await webcam.play();
+
+        webcamContainer.replaceChildren(webcam.canvas);
+        labelContainer.replaceChildren();
+
+        for (let i = 0; i < model.getTotalClasses(); i++) {
+          const row = document.createElement("div");
+          row.className = "prediction";
+          labelContainer.appendChild(row);
+        }
+
+        isRunning = true;
+        stopButton.disabled = false;
+        statusText.textContent = "Camera is running. Show an object to the camera.";
+        loop();
+      } catch (error) {
+        console.error(error);
+        statusText.textContent =
+          "Could not start. Check that model.json, metadata.json, and the weights file are in this folder, and allow camera access. Details: " + error.message;
+        startButton.disabled = false;
+        if (webcam) {
+          try { webcam.stop(); } catch (_) {}
+          webcam = null;
+        }
+      }
+    }
+
+    async function loop() {
+      if (!isRunning || !webcam || !model) return;
+
+      webcam.update();
+      await predict();
+      if (isRunning) animationId = requestAnimationFrame(loop);
+    }
+
+    async function predict() {
+      const predictions = await model.predict(webcam.canvas);
+      const rows = labelContainer.children;
+
+      predictions.forEach((prediction, index) => {
+        rows[index].textContent =
+          prediction.className + ": " + (prediction.probability * 100).toFixed(1) + "%";
+      });
+    }
+
+    function stopModel() {
+      isRunning = false;
+      if (animationId !== null) cancelAnimationFrame(animationId);
+      if (webcam) {
+        webcam.stop();
+        webcam = null;
+      }
+      webcamContainer.replaceChildren();
+      stopButton.disabled = true;
+      startButton.disabled = false;
+      statusText.textContent = "Camera stopped.";
+    }
+  </script>
+</body>
+</html>
